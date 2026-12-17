@@ -913,6 +913,58 @@ describe('expand context — larger file', () => {
   });
 });
 
+// Between two hunks, ↓ extends the hunk above and ↑ the hunk below, so ↓ is
+// stacked over ↑ and ↑ sits right above the lower hunk's header.
+describe('expand context — between two hunks', () => {
+  let gapServer, gapPage, gapTmpDir;
+
+  beforeAll(async () => {
+    gapTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'revue-ui-gap-'));
+    const gapMain = path.join(gapTmpDir, 'main');
+    const gapWork = path.join(gapTmpDir, 'work');
+
+    fs.mkdirSync(gapMain);
+    git(gapMain, 'init');
+    git(gapMain, 'config user.email "test@test.com"');
+    git(gapMain, 'config user.name "Test"');
+    const lines = Array.from({ length: 80 }, (_, i) => `const L${i + 1} = ${i + 1};`);
+    fs.writeFileSync(path.join(gapMain, 'gap.js'), lines.join('\n') + '\n');
+    git(gapMain, 'add .');
+    git(gapMain, 'commit -m "initial"');
+
+    execSync(`git clone "${gapMain}" "${gapWork}"`, { encoding: 'utf8' });
+    git(gapWork, 'config user.email "test@test.com"');
+    git(gapWork, 'config user.name "Test"');
+    lines[4] = `const L5 = 'modified';`;
+    lines[59] = `const L60 = 'modified';`;
+    fs.writeFileSync(path.join(gapWork, 'gap.js'), lines.join('\n') + '\n');
+    git(gapWork, 'commit -am "feat: modify lines 5 and 60"');
+
+    const app = createApp({ worktreeName: 'work', worktreePath: gapWork, mainRepoPath: gapMain });
+    const port = await findAvailablePort(19520);
+    await new Promise((resolve) => { gapServer = app.listen(port, '127.0.0.1', resolve); });
+
+    gapPage = await browser.newPage();
+    await gapPage.goto(`http://127.0.0.1:${port}`);
+    await gapPage.waitForSelector('.expand-context-btns.stacked');
+  }, 30000);
+
+  afterAll(async () => {
+    await gapPage?.close();
+    await new Promise((resolve) => gapServer?.close(resolve));
+    fs.rmSync(gapTmpDir, { recursive: true, force: true });
+  });
+
+  // Button order and placement are covered in jsdom (renderfile.test.js);
+  // only a real browser shows the CSS stacks them.
+  test('↑ is drawn below ↓', async () => {
+    const box = await gapPage.$('.expand-context-btns.stacked');
+    const down = await box.$('[data-action="down"]');
+    const up = await box.$('[data-action="up"]');
+    expect((await up.boundingBox()).y).toBeGreaterThan((await down.boundingBox()).y);
+  });
+});
+
 // A hunk that starts inside an HTML <script> has no <script> tag of its own;
 // it is coloured as JavaScript because the whole file is highlighted.
 describe('syntax highlighting — hunk inside a <script>', () => {

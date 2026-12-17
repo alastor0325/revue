@@ -388,6 +388,18 @@ describe('renderFile — expand context button fetch ranges', () => {
     expect(parseInt(endMatch[1], 10)).toBeLessThan(100);   // only fetches ~20 lines from top
   });
 
+  test('between two hunks, ↓ sits above ↑ so ↑ is next to the lower hunk header', () => {
+    mockFileContext([]);
+    const el = makeFileWithTwoHunks();
+    const row = Array.from(el.querySelectorAll('tr.expand-context-row'))
+      .find((r) => r.querySelector('[data-action="up"]') && r.querySelector('[data-action="down"]'));
+    const box = row.querySelector('.expand-context-btns');
+    expect(box.classList.contains('stacked')).toBe(true);
+    const actions = Array.from(box.querySelectorAll('button')).map((b) => b.dataset.action);
+    expect(actions).toEqual(['down', 'up']);
+    expect(row.nextElementSibling.classList.contains('hunk-header')).toBe(true);
+  });
+
   // flush all pending microtasks (fetch + json each need an await)
   async function flushAsync() {
     await Promise.resolve();

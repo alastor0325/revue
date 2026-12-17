@@ -2467,6 +2467,41 @@ describe('GET /api/patchdiff — renamed files', () => {
   });
 });
 
+// The UI stacks an expand bar's ↓/↑ buttons only between two hunks, so the
+// server must split far-apart edits into separate hunks with a gap between.
+describe('GET /api/patchdiff — far-apart edits make separate hunks', () => {
+  let server, base, repo, head;
+
+  beforeAll(async () => {
+    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'revue-gap-'));
+    git(repo, 'init');
+    git(repo, 'config user.email "test@test.com"');
+    git(repo, 'config user.name "Test"');
+    const lines = Array.from({ length: 80 }, (_, i) => `line ${i + 1}`);
+    fs.writeFileSync(path.join(repo, 'f.txt'), lines.join('\n') + '\n');
+    git(repo, 'add .');
+    git(repo, 'commit -m "base"');
+    lines[4] = 'edited 5';
+    lines[59] = 'edited 60';
+    fs.writeFileSync(path.join(repo, 'f.txt'), lines.join('\n') + '\n');
+    git(repo, 'commit -am "edit"');
+    head = git(repo, 'rev-parse HEAD');
+    const app = createApp({ worktreeName: 'r', worktreePath: repo, mainRepoPath: repo });
+    const port = await findAvailablePort(19770);
+    await new Promise((r) => { server = app.listen(port, '127.0.0.1', r); });
+    base = `http://127.0.0.1:${port}`;
+  });
+
+  afterAll((done) => { server.close(() => { fs.rmSync(repo, { recursive: true, force: true }); done(); }); });
+
+  test('returns two hunks with more than 20 hidden lines between them', async () => {
+    const { body } = await httpRequest(`${base}/api/patchdiff/${head}`);
+    const [h1, h2] = body.files[0].hunks;
+    expect(body.files[0].hunks).toHaveLength(2);
+    expect(h2.newStart - (h1.newStart + h1.newCount)).toBeGreaterThan(20);
+  });
+});
+
 // ── Rendered (rich) view: GET /api/rendered ───────────────────────────────
 
 describe('GET /api/rendered', () => {

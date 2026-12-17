@@ -468,6 +468,7 @@ export function renderExpandRow(table, patchHash, filePath, hiddenStart, hiddenE
   function rebuild() {
     const count = curEnd !== null ? curEnd - curStart + 1 : null;
     let btns = '';
+    let cls = 'expand-context-btns';
     if (count !== null && count <= CHUNK) {
       btns = `<button class="btn-exp" data-action="small">↕ ${count} Line${count === 1 ? '' : 's'}</button>`;
     } else if (isFileTop) {
@@ -475,10 +476,13 @@ export function renderExpandRow(table, patchHash, filePath, hiddenStart, hiddenE
     } else if (isFileBottom) {
       btns = `<button class="btn-exp" data-action="down">↓ 20 Lines</button>`;
     } else {
-      btns = `<button class="btn-exp" data-action="up">↑ 20 Lines</button>`;
-      btns += `<button class="btn-exp" data-action="down">↓ 20 Lines</button>`;
+      // Between hunks: ↓ extends the hunk above, ↑ the hunk below, so stack
+      // them with each next to the hunk it extends.
+      cls += ' stacked';
+      btns = `<button class="btn-exp" data-action="down">↓ 20 Lines</button>`;
+      btns += `<button class="btn-exp" data-action="up">↑ 20 Lines</button>`;
     }
-    tr.innerHTML = `<td colspan="3"><div class="expand-context-btns">${btns}</div></td>`;
+    tr.innerHTML = `<td colspan="3"><div class="${cls}">${btns}</div></td>`;
   }
 
   async function load(fetchStart, fetchEnd, fromTop) {
