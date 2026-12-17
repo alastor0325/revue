@@ -2467,7 +2467,7 @@ describe('GET /api/patchdiff — renamed files', () => {
   });
 });
 
-// The UI stacks an expand bar's ↓/↑ buttons only between two hunks, so the
+// The UI puts ↑ in a hunk's @@ row only when a gap separates two hunks, so the
 // server must split far-apart edits into separate hunks with a gap between.
 describe('GET /api/patchdiff — far-apart edits make separate hunks', () => {
   let server, base, repo, head;

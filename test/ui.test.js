@@ -913,8 +913,8 @@ describe('expand context — larger file', () => {
   });
 });
 
-// Between two hunks, ↓ extends the hunk above and ↑ the hunk below, so ↓ is
-// stacked over ↑ and ↑ sits right above the lower hunk's header.
+// Between two hunks, ↑ reveals the lines just above the lower hunk, so it
+// sits in that hunk's @@ row; the bar in the gap keeps only ↓.
 describe('expand context — between two hunks', () => {
   let gapServer, gapPage, gapTmpDir;
 
@@ -946,7 +946,7 @@ describe('expand context — between two hunks', () => {
 
     gapPage = await browser.newPage();
     await gapPage.goto(`http://127.0.0.1:${port}`);
-    await gapPage.waitForSelector('.expand-context-btns.stacked');
+    await gapPage.waitForSelector('.btn-exp-header');
   }, 30000);
 
   afterAll(async () => {
@@ -955,13 +955,24 @@ describe('expand context — between two hunks', () => {
     fs.rmSync(gapTmpDir, { recursive: true, force: true });
   });
 
-  // Button order and placement are covered in jsdom (renderfile.test.js);
-  // only a real browser shows the CSS stacks them.
-  test('↑ is drawn below ↓', async () => {
-    const box = await gapPage.$('.expand-context-btns.stacked');
-    const down = await box.$('[data-action="down"]');
-    const up = await box.$('[data-action="up"]');
-    expect((await up.boundingBox()).y).toBeGreaterThan((await down.boundingBox()).y);
+  test('↑ sits in the lower hunk\'s @@ row, on the same line as its text', async () => {
+    const header = (await gapPage.$$('.hunk-header'))[1];
+    const up = await header.$('[data-action="up"]');
+    const text = await header.$('.hunk-header-text');
+    expect(await up.isVisible()).toBe(true);
+    const [u, t] = [await up.boundingBox(), await text.boundingBox()];
+    expect(Math.abs((u.y + u.height / 2) - (t.y + t.height / 2))).toBeLessThan(4);
+    expect(u.x).toBeLessThan(t.x);
+  });
+
+  test('clicking ↑ in the @@ row adds the 20 lines just above that row', async () => {
+    const header = (await gapPage.$$('.hunk-header'))[1];
+    const responsePromise = gapPage.waitForResponse((r) => r.url().includes('/api/filecontext'));
+    await (await header.$('[data-action="up"]')).click();
+    await responsePromise;
+    await gapPage.waitForSelector('.line-context-expanded');
+    const above = await header.evaluate((el) => el.previousElementSibling.querySelector('.ln-new').textContent);
+    expect(above).toBe('56');
   });
 });
 

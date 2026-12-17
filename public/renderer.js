@@ -445,14 +445,11 @@ export function renderExpandRow(table, patchHash, filePath, hiddenStart, hiddenE
   const tr = document.createElement('tr');
   tr.className = 'expand-context-row';
 
-  // Single delegated listener on tr — survives all tr.innerHTML replacements
-  tr.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-action]');
-    if (!btn) return;
-    const action = btn.dataset.action;
-    // 'up'   — show lines just above the hunk below (near curEnd), insert below bar → curEnd retreats
-    // 'down' — between hunks: show lines just below the hunk above (near curStart), insert above bar → curStart advances
-    //          after last hunk: advance curStart forward, insert above bar (bar stays at bottom)
+  // 'up'   — show lines just above the hunk below (near curEnd), insert below bar → curEnd retreats
+  //          (between hunks this button is in the lower hunk's @@ row)
+  // 'down' — between hunks: show lines just below the hunk above (near curStart), insert above bar → curStart advances
+  //          after last hunk: advance curStart forward, insert above bar (bar stays at bottom)
+  function run(action) {
     if (action === 'up') {
       const end = curEnd ?? curStart + CHUNK - 1;
       load(Math.max(end - CHUNK + 1, curStart), end, false);
@@ -463,32 +460,51 @@ export function renderExpandRow(table, patchHash, filePath, hiddenStart, hiddenE
     } else if (action === 'small') {
       load(curStart, curEnd, true);
     }
+  }
+
+  // Single delegated listener on tr — survives all tr.innerHTML replacements
+  tr.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (btn) run(btn.dataset.action);
   });
+
+  // Between hunks, ↑ reveals the lines just above the lower hunk, so it sits
+  // in that hunk's @@ row rather than in this bar.
+  let headerUp = null;
+  if (!isFileTop && !isFileBottom) {
+    headerUp = document.createElement('button');
+    headerUp.className = 'btn-exp btn-exp-header';
+    headerUp.dataset.action = 'up';
+    headerUp.textContent = '↑ 20 Lines';
+    headerUp.addEventListener('click', () => run('up'));
+    insertBeforeEl.firstElementChild.prepend(headerUp);
+  }
+
+  function close() {
+    tr.remove();
+    headerUp?.remove();
+  }
 
   function rebuild() {
     const count = curEnd !== null ? curEnd - curStart + 1 : null;
-    let btns = '';
-    let cls = 'expand-context-btns';
-    if (count !== null && count <= CHUNK) {
+    const small = count !== null && count <= CHUNK;
+    let btns;
+    if (small) {
       btns = `<button class="btn-exp" data-action="small">↕ ${count} Line${count === 1 ? '' : 's'}</button>`;
     } else if (isFileTop) {
       btns = `<button class="btn-exp" data-action="up">↑ 20 Lines</button>`;
-    } else if (isFileBottom) {
-      btns = `<button class="btn-exp" data-action="down">↓ 20 Lines</button>`;
     } else {
-      // Between hunks: ↓ extends the hunk above, ↑ the hunk below, so stack
-      // them with each next to the hunk it extends.
-      cls += ' stacked';
       btns = `<button class="btn-exp" data-action="down">↓ 20 Lines</button>`;
-      btns += `<button class="btn-exp" data-action="up">↑ 20 Lines</button>`;
     }
-    tr.innerHTML = `<td colspan="3"><div class="${cls}">${btns}</div></td>`;
+    if (headerUp) headerUp.hidden = small;
+    tr.innerHTML = `<td colspan="3"><div class="expand-context-btns">${btns}</div></td>`;
   }
 
   async function load(fetchStart, fetchEnd, fromTop) {
     const parent = tr.parentNode;
     if (!parent) return;
 
+    if (headerUp) headerUp.hidden = true;
     tr.innerHTML = `<td colspan="3"><div class="expand-context-btns"><span class="expander-loading">Loading…</span></div></td>`;
 
     try {
@@ -505,7 +521,7 @@ export function renderExpandRow(table, patchHash, filePath, hiddenStart, hiddenE
       if (curEnd === null && data.totalLines != null) curEnd = data.totalLines;
 
       if (!Array.isArray(data.lines) || data.lines.length === 0) {
-        if (curEnd !== null && curStart > curEnd) tr.remove();
+        if (curEnd !== null && curStart > curEnd) close();
         else rebuild();
         return;
       }
@@ -531,7 +547,7 @@ export function renderExpandRow(table, patchHash, filePath, hiddenStart, hiddenE
       if (fromTop) curStart = fetchEnd + 1;
       else         curEnd   = fetchStart - 1;
 
-      if (curEnd !== null && curStart > curEnd) tr.remove();
+      if (curEnd !== null && curStart > curEnd) close();
       else rebuild();
     } catch (err) {
       console.error('Failed to load context lines:', err);
@@ -709,7 +725,7 @@ export function renderFile(fileData, patchHash) {
 
     const hunkTr = document.createElement('tr');
     hunkTr.className = 'hunk-header';
-    hunkTr.innerHTML = `<td colspan="3">${escapeHtml(hunk.header)}</td>`;
+    hunkTr.innerHTML = `<td colspan="3"><span class="hunk-header-text">${escapeHtml(hunk.header)}</span></td>`;
     table.appendChild(hunkTr);
 
     // Insert expand row before the @@ header

@@ -151,8 +151,8 @@ describe('renderFile — hunk header rows', () => {
     const el = renderFile(file, 'hash1');
     const headers = el.querySelectorAll('tr.hunk-header');
     expect(headers).toHaveLength(2);
-    expect(headers[0].textContent).toBe('@@ -1,2 +1,2 @@');
-    expect(headers[1].textContent).toBe('@@ -10,2 +10,2 @@');
+    expect(headers[0].querySelector('.hunk-header-text').textContent).toBe('@@ -1,2 +1,2 @@');
+    expect(headers[1].querySelector('.hunk-header-text').textContent).toBe('@@ -10,2 +10,2 @@');
   });
 });
 
@@ -341,21 +341,39 @@ describe('renderFile — expand context button fetch ranges', () => {
     return renderFile(makeFile({ hunks: [hunk1, hunk2] }), 'hash1');
   }
 
+  // A hunk that adds one line at `start`.
+  const oneLineHunk = (start) => makeHunk({
+    header: `@@ -${start},1 +${start},1 @@`,
+    oldStart: start, oldCount: 1, newStart: start, newCount: 1,
+    lines: [makeLine('added', 'x', null, start)],
+  });
+
+  // The bar between the two hunks, its ↓ button, and the ↑ button in the
+  // lower hunk's @@ row.  Look them up before any click inserts rows.
+  function between(el) {
+    const header = el.querySelectorAll('tr.hunk-header')[1];
+    const row = header.previousElementSibling;
+    return {
+      row, header,
+      down: row.querySelector('button[data-action="down"]'),
+      up:   header.querySelector('button[data-action="up"]'),
+    };
+  }
+
+  test('between two hunks, ↑ sits in the lower hunk\'s @@ row and the bar keeps only ↓', () => {
+    mockFileContext([]);
+    const { row, header, up, down } = between(makeFileWithTwoHunks());
+    expect(row.classList.contains('expand-context-row')).toBe(true);
+    expect(down).not.toBeNull();
+    expect(row.querySelector('[data-action="up"]')).toBeNull();
+    expect(up.textContent).toBe('↑ 20 Lines');
+    expect(up.hidden).toBe(false);
+    expect(header.querySelector('.hunk-header-text').textContent).toBe('@@ -1662,3 +1662,3 @@');
+  });
+
   test('↑ 20 Lines between two hunks fetches the 20 lines just above the lower hunk (near curEnd)', async () => {
     mockFileContext([]);
-    const el = makeFileWithTwoHunks();
-
-    // There are multiple expand rows; find the one between the hunks (not isFileTop/isFileBottom)
-    // It should have both ↑ and ↓ buttons. Find the ↑ button in such a row.
-    const expandRows = el.querySelectorAll('tr.expand-context-row');
-    let upBtn = null;
-    for (const row of expandRows) {
-      const up = row.querySelector('button[data-action="up"]');
-      const down = row.querySelector('button[data-action="down"]');
-      if (up && down) { upBtn = up; break; } // between-hunks row has both
-    }
-    expect(upBtn).not.toBeNull();
-    upBtn.click();
+    between(makeFileWithTwoHunks()).up.click();
     await Promise.resolve();
 
     const url = global.fetch.mock.calls[global.fetch.mock.calls.length - 1][0];
@@ -367,17 +385,7 @@ describe('renderFile — expand context button fetch ranges', () => {
 
   test('↓ 20 Lines between two hunks fetches the 20 lines just below the upper hunk (near curStart)', async () => {
     mockFileContext([]);
-    const el = makeFileWithTwoHunks();
-
-    const expandRows = el.querySelectorAll('tr.expand-context-row');
-    let downBtn = null;
-    for (const row of expandRows) {
-      const up = row.querySelector('button[data-action="up"]');
-      const down = row.querySelector('button[data-action="down"]');
-      if (up && down) { downBtn = down; break; }
-    }
-    expect(downBtn).not.toBeNull();
-    downBtn.click();
+    between(makeFileWithTwoHunks()).down.click();
     await Promise.resolve();
 
     const url = global.fetch.mock.calls[global.fetch.mock.calls.length - 1][0];
@@ -388,25 +396,13 @@ describe('renderFile — expand context button fetch ranges', () => {
     expect(parseInt(endMatch[1], 10)).toBeLessThan(100);   // only fetches ~20 lines from top
   });
 
-  test('between two hunks, ↓ sits above ↑ so ↑ is next to the lower hunk header', () => {
-    mockFileContext([]);
-    const el = makeFileWithTwoHunks();
-    const row = Array.from(el.querySelectorAll('tr.expand-context-row'))
-      .find((r) => r.querySelector('[data-action="up"]') && r.querySelector('[data-action="down"]'));
-    const box = row.querySelector('.expand-context-btns');
-    expect(box.classList.contains('stacked')).toBe(true);
-    const actions = Array.from(box.querySelectorAll('button')).map((b) => b.dataset.action);
-    expect(actions).toEqual(['down', 'up']);
-    expect(row.nextElementSibling.classList.contains('hunk-header')).toBe(true);
-  });
-
   // flush all pending microtasks (fetch + json each need an await)
   async function flushAsync() {
     await Promise.resolve();
     await Promise.resolve();
   }
 
-  test('↑ between two hunks: expand bar persists after click (curEnd retreats, bar not removed)', async () => {
+  test('↑ between two hunks: lines go just above the @@ row, and ↑ stays for the next batch', async () => {
     // Return 20 real lines so the cursor updates
     const fakeLines = Array.from({ length: 20 }, (_, i) => ({
       oldLineNum: 1642 + i, newLineNum: 1642 + i, content: `line ${1642 + i}`,
@@ -415,23 +411,16 @@ describe('renderFile — expand context button fetch ranges', () => {
       ok: true,
       json: () => Promise.resolve({ lines: fakeLines, totalLines: 2000 }),
     });
-    const el = makeFileWithTwoHunks();
-
-    const expandRows = el.querySelectorAll('tr.expand-context-row');
-    let betweenRow = null;
-    for (const row of expandRows) {
-      if (row.querySelector('button[data-action="up"]') && row.querySelector('button[data-action="down"]')) {
-        betweenRow = row; break;
-      }
-    }
-    expect(betweenRow).not.toBeNull();
-    betweenRow.querySelector('button[data-action="up"]').click();
+    const { row, header, up } = between(makeFileWithTwoHunks());
+    up.click();
     await flushAsync();
 
     // Bar must still be in the DOM (curEnd retreated to 1641, not removed)
-    expect(betweenRow.parentNode).not.toBeNull();
+    expect(row.parentNode).not.toBeNull();
+    expect(header.previousElementSibling.querySelector('.ln-new').textContent).toBe('1661');
+    expect(up.hidden).toBe(false);
     // A second ↑ click should now fetch the next batch ending at 1641
-    betweenRow.querySelector('button[data-action="up"]').click();
+    up.click();
     await flushAsync();
     const url = global.fetch.mock.calls[global.fetch.mock.calls.length - 1][0];
     expect(url).toContain('end=1641');
@@ -445,27 +434,43 @@ describe('renderFile — expand context button fetch ranges', () => {
       ok: true,
       json: () => Promise.resolve({ lines: fakeLines, totalLines: 2000 }),
     });
-    const el = makeFileWithTwoHunks();
-
-    const expandRows = el.querySelectorAll('tr.expand-context-row');
-    let betweenRow = null;
-    for (const row of expandRows) {
-      if (row.querySelector('button[data-action="up"]') && row.querySelector('button[data-action="down"]')) {
-        betweenRow = row; break;
-      }
-    }
-    expect(betweenRow).not.toBeNull();
-    betweenRow.querySelector('button[data-action="down"]').click();
+    const { row, down } = between(makeFileWithTwoHunks());
+    down.click();
     await flushAsync();
 
     // Bar must still be in the DOM (curStart advanced to 28, not removed)
-    expect(betweenRow.parentNode).not.toBeNull();
+    expect(row.parentNode).not.toBeNull();
     // A second ↓ click should fetch the next batch starting at 28
-    betweenRow.querySelector('button[data-action="down"]').click();
+    row.querySelector('button[data-action="down"]').click();
     await flushAsync();
     const url = global.fetch.mock.calls[global.fetch.mock.calls.length - 1][0];
     const startMatch = url.match(/start=(\d+)/);
     expect(parseInt(startMatch[1], 10)).toBeGreaterThan(20); // advanced past first batch
+  });
+
+  test('a gap of 20 lines or fewer shows ↕ in the bar and no ↑ in the @@ row', () => {
+    const el = renderFile(makeFile({ hunks: [oneLineHunk(1), oneLineHunk(12)] }), 'hash1');
+    const { row, up } = between(el);
+    expect(row.textContent).toContain('↕ 10 Lines');
+    expect(up.hidden).toBe(true);
+  });
+
+  test('closing the gap with ↑ removes both the bar and the ↑ in the @@ row', async () => {
+    const fakeLines = (from, n) => Array.from({ length: n }, (_, i) => ({
+      oldLineNum: from + i, newLineNum: from + i, content: `line ${from + i}`,
+    }));
+    global.fetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ lines: fakeLines(5, 20) }) })
+                .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ lines: fakeLines(2, 3) }) });
+    // Gap is lines 2–24 (23 lines): ↑ loads 5–24, then ↕ loads 2–4.
+    const el = renderFile(makeFile({ hunks: [oneLineHunk(1), oneLineHunk(25)] }), 'hash1');
+    const { row, header, up } = between(el);
+    up.click();
+    await flushAsync();
+    expect(up.hidden).toBe(true);
+    row.querySelector('button[data-action="small"]').click();
+    await flushAsync();
+    expect(row.parentNode).toBeNull();
+    expect(header.querySelector('button')).toBeNull();
   });
 });
 
